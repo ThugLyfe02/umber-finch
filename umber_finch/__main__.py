@@ -17,6 +17,11 @@ from .fleet import aggregate
 from .qualification import qualify, propose
 from .replay import synthetic_events
 from .registry import verify_manifest, bounded, message, unique
+from . import corpus, attestation, benchmark
+from .wasm_graph import analyze_file
+from .dependencies import dependencies
+from .dashboard import write_dashboard
+import sqlite3
 
 
 def positive(value):
@@ -58,7 +63,7 @@ def main(argv=None):
     sub.add_parser("replay", help="generate synthetic research-shaped events as JSONL")
     events = sub.add_parser("observe", help="analyze existing redacted JSONL observations")
     events.add_argument("input", type=Path)
-    events.add_argument("--mode", choices=["graph", "correlate", "policy"], default="graph")
+    events.add_argument("--mode", choices=["graph", "correlate", "policy", "dependencies"], default="graph")
     events.add_argument("--policy", type=Path)
     events.add_argument("--window", type=positive, default=60)
     change = sub.add_parser("drift", help="compare privacy concepts from two redacted observations")
@@ -77,9 +82,89 @@ def main(argv=None):
     registry.add_argument("--minimum-revision", type=positive, default=1)
     signing = sub.add_parser("registry-message", help="write canonical signing bytes to stdout (redirect to file)")
     signing.add_argument("manifest", type=Path)
+    wg = sub.add_parser("wasm-graph", help="non-executing direct-call graph")
+    wg.add_argument("sample", type=Path)
+    ci = sub.add_parser("corpus-init", help="initialize a new local research ledger")
+    ci.add_argument("ledger", type=Path)
+    ca = sub.add_parser("corpus-ingest", help="append a normalized evidence record")
+    ca.add_argument("ledger", type=Path)
+    ca.add_argument("input", type=Path)
+    ca.add_argument("--kind", choices=["audit", "observation"], required=True)
+    ca.add_argument("--vendor", choices=sorted(corpus.VENDORS), required=True)
+    ca.add_argument("--build", required=True)
+    ca.add_argument("--surface", choices=["desktop", "cli"], required=True)
+    ca.add_argument("--synthetic-audit", action="store_true")
+    cv = sub.add_parser("corpus-verify", help="verify ledger and optional independently held head")
+    cv.add_argument("ledger", type=Path)
+    cv.add_argument("--expected-head")
+    cs = sub.add_parser("corpus-summary", help="summarize longitudinal release evidence")
+    cs.add_argument("ledger", type=Path)
+    cd = sub.add_parser("corpus-diff", help="compare two release groups")
+    cd.add_argument("ledger", type=Path)
+    cd.add_argument("--vendor", choices=sorted(corpus.VENDORS), required=True)
+    cd.add_argument("--surface", choices=["desktop", "cli"], required=True)
+    cd.add_argument("--provenance", choices=sorted(corpus.PROVENANCE), required=True)
+    cd.add_argument("--before", required=True)
+    cd.add_argument("--after", required=True)
+    plan = sub.add_parser("research-plan", help="rank longitudinal research coverage gaps")
+    plan.add_argument("ledger", type=Path)
+    plan.add_argument("--vendor", choices=sorted(corpus.VENDORS), required=True)
+    plan.add_argument("--surface", choices=["desktop", "cli"], required=True)
+    plan.add_argument("--provenance", choices=sorted(corpus.PROVENANCE), required=True)
+    cmsg = sub.add_parser("corpus-attest-message", help="emit canonical checkpoint signing bytes")
+    cmsg.add_argument("ledger", type=Path)
+    catt = sub.add_parser("corpus-attest-verify", help="verify a signed checkpoint")
+    catt.add_argument("ledger", type=Path)
+    catt.add_argument("signature", type=Path)
+    catt.add_argument("public_key", type=Path)
+    catt.add_argument("key_sha256")
+    cp = sub.add_parser("benchmark-pin", help="compute sealed holdout digest")
+    cp.add_argument("input", type=Path)
+    cb = sub.add_parser("benchmark-evaluate", help="evaluate an externally labeled challenge")
+    cb.add_argument("input", type=Path)
+    cb.add_argument("proposal", type=Path)
+    cb.add_argument("--holdout-sha256", required=True)
+    cb.add_argument("--minimum-per-class", type=positive, default=5)
+    cb.add_argument("--minimum-families", type=positive, default=2)
+    dash = sub.add_parser("dashboard", help="export local self-contained corpus dashboard")
+    dash.add_argument("ledger", type=Path)
+    dash.add_argument("output", type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == "catalog":
+        if args.command == "corpus-init":
+            result, status = corpus.initialize(args.ledger), 0
+        elif args.command == "corpus-ingest":
+            if args.kind == "audit":
+                record = corpus.from_audit(args.input, args.vendor, args.build, args.surface, args.synthetic_audit)
+            else:
+                if args.synthetic_audit:
+                    parser.error("--synthetic-audit only applies to audit inputs")
+                record = corpus.from_observations(args.input, args.vendor, args.build, args.surface)
+            result, status = corpus.append(args.ledger, record), 0
+        elif args.command == "corpus-verify":
+            result, status = corpus.checkpoint(args.ledger, args.expected_head), 0
+        elif args.command == "corpus-summary":
+            result, status = corpus.summary(args.ledger), 0
+        elif args.command == "corpus-diff":
+            result, status = corpus.compare_releases(args.ledger, args.vendor, args.surface, args.provenance, args.before, args.after), 0
+        elif args.command == "research-plan":
+            result, status = corpus.research_plan(args.ledger, args.vendor, args.surface, args.provenance), 0
+        elif args.command == "corpus-attest-message":
+            sys.stdout.buffer.write(attestation.message(corpus.checkpoint(args.ledger)))
+            return 0
+        elif args.command == "corpus-attest-verify":
+            result, status = attestation.verify(args.ledger, args.signature, args.public_key, args.key_sha256), 0
+        elif args.command == "benchmark-pin":
+            result, status = benchmark.holdout_pin(benchmark.read(args.input)), 0
+        elif args.command == "benchmark-evaluate":
+            proposal = json.loads(bounded(args.proposal, 1024 * 1024), object_pairs_hook=unique)
+            result = benchmark.evaluate(benchmark.read(args.input), proposal, args.holdout_sha256, args.minimum_per_class, args.minimum_families)
+            status = 2 if result["gate"] == "rejected" else 0
+        elif args.command == "dashboard":
+            result, status = write_dashboard(args.ledger, args.output), 0
+        elif args.command == "wasm-graph":
+            result, status = analyze_file(args.sample), 0
+        elif args.command == "catalog":
             result, status = catalog(), 0
         elif args.command == "replay":
             for event in synthetic_events():
@@ -91,6 +176,8 @@ def main(argv=None):
                 if not args.policy:
                     parser.error("--policy is required for policy mode")
                 result = assess(observed, json.loads(bounded(args.policy, 1024 * 1024), object_pairs_hook=unique))
+            elif args.mode == "dependencies":
+                result = dependencies(observed, args.window)
             elif args.mode == "correlate":
                 result = correlate(observed, args.window)
             else:
@@ -156,7 +243,7 @@ def main(argv=None):
         else:
             print(output, end="")
         return status
-    except (ValueError, OSError, KeyError, TypeError, RecursionError):
+    except (ValueError, OSError, KeyError, TypeError, RecursionError, sqlite3.Error):
         print("umber-finch: invalid or inaccessible input/output", file=sys.stderr)
         return 4
 

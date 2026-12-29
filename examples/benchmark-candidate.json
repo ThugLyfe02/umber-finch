@@ -1,0 +1,11 @@
+{
+  "schema": "umber-finch.static-rule-candidate/v1",
+  "rules": {
+    "device_identity": [
+      "MachineGuid",
+      "device_attestation_",
+      "machineId",
+      "hardwareProfileId"
+    ]
+  }
+}

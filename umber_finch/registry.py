@@ -73,6 +73,18 @@ def verify_manifest(manifest_path, signature_path, key_path, pinned_sha256, mini
     samples = validate_manifest(manifest)
     if manifest["revision"] < minimum_revision:
         raise ValueError("registry revision below locally configured minimum")
+    verify_detached(message(manifest), signature_path, key_path, pinned_sha256)
+    return samples, {"schema": "umber-finch.registry-verification/v1", "signature_valid": True,
+                     "revision": manifest["revision"], "sample_count": len(samples),
+                     "public_key_sha256": pinned_sha256,
+                     "manifest_sha256": hashlib.sha256(message(manifest)).hexdigest(),
+                     "trust": "operator_pinned_key; signature does not validate indicator accuracy"}
+
+
+def verify_detached(signing_bytes, signature_path, key_path, pinned_sha256):
+    """Verify domain-separated bytes with an operator-pinned Ed25519 key."""
+    if not isinstance(signing_bytes, bytes) or len(signing_bytes) > 64 * 1024 * 1024 or not isinstance(pinned_sha256, str) or not SHA.fullmatch(pinned_sha256):
+        raise ValueError("invalid verification inputs")
     key = bounded(key_path, 4096)
     if hashlib.sha256(key).hexdigest() != pinned_sha256:
         raise ValueError("public key pin mismatch")
@@ -99,7 +111,7 @@ def verify_manifest(manifest_path, signature_path, key_path, pinned_sha256, mini
     with tempfile.TemporaryDirectory(prefix="umber-registry-") as temp:
         root = Path(temp)
         (root / "key.pem").write_bytes(key)
-        (root / "manifest.bin").write_bytes(message(manifest))
+        (root / "manifest.bin").write_bytes(signing_bytes)
         (root / "manifest.sig").write_bytes(signature)
         try:
             result = subprocess.run([openssl, "pkeyutl", "-verify", "-pubin",
@@ -112,8 +124,4 @@ def verify_manifest(manifest_path, signature_path, key_path, pinned_sha256, mini
             raise ValueError("signature verification timeout") from exc
         if result.returncode != 0:
             raise ValueError("signature verification failed")
-    return samples, {"schema": "umber-finch.registry-verification/v1", "signature_valid": True,
-                     "revision": manifest["revision"], "sample_count": len(samples),
-                     "public_key_sha256": pinned_sha256,
-                     "manifest_sha256": hashlib.sha256(message(manifest)).hexdigest(),
-                     "trust": "operator_pinned_key; signature does not validate indicator accuracy"}
+    return True

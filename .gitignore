@@ -6,3 +6,11 @@ dist/
 *.egg-info/
 .codex/
 *.audit.json
+*.corpus.db
+*.corpus.db-wal
+*.corpus.db-shm
+corpus.db
+corpus.db-wal
+corpus.db-shm
+investigation.html
+synthetic.jsonl

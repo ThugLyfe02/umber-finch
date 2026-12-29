@@ -1,0 +1,81 @@
+{
+  "schema": "umber-finch.external-benchmark/v1",
+  "provenance": "synthetic",
+  "cases": [
+    {
+      "family": "family-1",
+      "split": "train",
+      "category": "device_identity",
+      "tokens": [
+        "hardwareProfileId"
+      ],
+      "positive": true
+    },
+    {
+      "family": "family-1",
+      "split": "train",
+      "category": "device_identity",
+      "tokens": [
+        "proxyConfig"
+      ],
+      "positive": false
+    },
+    {
+      "family": "family-2",
+      "split": "train",
+      "category": "device_identity",
+      "tokens": [
+        "hardwareProfileId",
+        "proxyConfig"
+      ],
+      "positive": true
+    },
+    {
+      "family": "family-2",
+      "split": "train",
+      "category": "device_identity",
+      "tokens": [
+        "getLocale"
+      ],
+      "positive": false
+    },
+    {
+      "family": "family-3",
+      "split": "holdout",
+      "category": "device_identity",
+      "tokens": [
+        "hardwareProfileId",
+        "getLocale"
+      ],
+      "positive": true
+    },
+    {
+      "family": "family-3",
+      "split": "holdout",
+      "category": "device_identity",
+      "tokens": [
+        "networkInterfaces"
+      ],
+      "positive": false
+    },
+    {
+      "family": "family-4",
+      "split": "holdout",
+      "category": "device_identity",
+      "tokens": [
+        "hardwareProfileId",
+        "networkInterfaces"
+      ],
+      "positive": true
+    },
+    {
+      "family": "family-4",
+      "split": "holdout",
+      "category": "device_identity",
+      "tokens": [
+        "getGPUInfo"
+      ],
+      "positive": false
+    }
+  ]
+}

@@ -135,3 +135,29 @@ markers are literal capability candidates, not indicators of Umber Finch
 presence. No remote instruction execution, hidden device checks, native APIs
 for collection, user activity monitoring, credential acquisition, packet
 interception or payload transmission is implemented.
+
+## v0.3 — longitudinal research and controlled evidence compounding
+
+A local SQLite research ledger now accepts only normalized records, separates
+synthetic and imported evidence, verifies a hash-linked sequence, and supports
+externally pinned or signed checkpoints. The system adds release comparisons,
+a deterministic research gap planner, an offline investigation dashboard,
+direct-call WASM graphs, and externally labeled benchmark qualification.
+
+```sh
+python -m umber_finch corpus-init corpus.db
+python -m umber_finch replay > synthetic.jsonl
+python -m umber_finch corpus-ingest corpus.db synthetic.jsonl --kind observation --vendor claude --build 20.3155.1 --surface desktop
+python -m umber_finch corpus-verify corpus.db
+python -m umber_finch corpus-summary corpus.db
+python -m umber_finch research-plan corpus.db --vendor claude --surface desktop --provenance synthetic
+python -m umber_finch dashboard corpus.db investigation.html
+python -m umber_finch observe synthetic.jsonl --mode dependencies
+python -m umber_finch wasm-graph /path/to/authorized/program.wasm
+python -m umber_finch benchmark-pin examples/benchmark-challenge.json
+```
+
+See [the research corpus and benchmark guide](docs/compounding-research.md)
+for signed attestations, release diff, and the independently pinned holdout
+workflow. The ledger is not a production data source or authenticated
+acquisition system; the repository ships no real host telemetry.
