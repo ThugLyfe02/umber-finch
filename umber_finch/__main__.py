@@ -9,6 +9,7 @@ from . import __version__
 from .evidence import seal, load, compare, sarif
 from .scanner import Audit, discover, scan_artifacts, history
 from .indicators import version_hint
+from .wasm import inspect_file
 
 
 def positive(value):
@@ -35,6 +36,8 @@ def main(argv=None):
     diff = sub.add_parser("diff", help="compare two verified reports")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
+    wasm = sub.add_parser("wasm", help="inventory a supplied WebAssembly file without executing it")
+    wasm.add_argument("sample", type=Path)
     version = sub.add_parser("version", help="exact release observation only")
     version.add_argument("build")
     args = parser.parse_args(argv)
@@ -44,6 +47,8 @@ def main(argv=None):
             result, status = {"valid": True, "authentication": "not_provided"}, 0
         elif args.command == "diff":
             result, status = compare(load(args.before), load(args.after)), 0
+        elif args.command == "wasm":
+            result, status = inspect_file(args.sample), 0
         elif args.command == "version":
             result, status = {"build": args.build, "hint": version_hint(args.build)}, 0
         else:

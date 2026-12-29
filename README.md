@@ -24,6 +24,7 @@ python -m umber_finch verify before.audit.json
 python -m umber_finch diff before.audit.json after.audit.json
 python -m umber_finch scan --app /path/to/app.asar --format sarif
 python -m umber_finch version 20.3155.2
+python -m umber_finch wasm /path/to/already-supplied/program.wasm
 ```
 
 Run from the repository root. Optionally install with `pip install .` in a
@@ -65,6 +66,8 @@ Always inspect coverage and gaps alongside the exit code.
   names, duplicate keys, depth, entry limits and unpacked-file handling.
 * Streaming SHA-256 with published encrypted and plaintext sample fingerprints;
   no payload download or execution.
+* Non-executing WebAssembly v1 inventory: section framing, declared counts,
+  per-section hashes and exact sample identity; no host calls or instruction validation.
 * Static wrapper references are kept separate from exact payload identification.
 * Historical records and timestamped worker events are evaluated separately.
   Raw record values, account identifiers, log snippets and local paths are
