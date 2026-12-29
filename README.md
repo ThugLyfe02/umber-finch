@@ -169,3 +169,11 @@ qualification history, native binary inventory, counterfactual sensitivity,
 hypothetical information gain, descriptive forecast calibration, cross-vendor
 comparison and reproducible signed dossiers are documented in
 [the research intelligence guide](docs/research-intelligence.md).
+
+### Governed research v0.5
+
+Two-role signed benchmark commitments, training-only candidate refinement,
+paired-family evaluation, qualification replay, structural release lineage,
+signed reproducibility admission, privacy-minimized federated summaries and
+research resource accounting are described in
+[the governed research guide](docs/governed-research.md).

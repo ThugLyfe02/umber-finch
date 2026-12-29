@@ -17,7 +17,7 @@ from .fleet import aggregate
 from .qualification import qualify, propose
 from .replay import synthetic_events
 from .registry import verify_manifest, bounded, message, unique
-from . import corpus, attestation, benchmark, research_journal, claims, dossier, uncertainty
+from . import corpus, attestation, benchmark, research_journal, claims, dossier, uncertainty, governed, lineage, assurance, research_metrics
 from .native_inventory import inspect_file as native_inspect_file
 from .wasm_graph import analyze_file
 from .dependencies import dependencies
@@ -184,9 +184,90 @@ def main(argv=None):
     dv.add_argument("--ledger",type=Path)
     dv.add_argument("--journal",type=Path)
     dv.add_argument("--manifest",type=Path)
+    for name in ("challenge-commitment", "training-export", "challenge-message", "candidate-message", "beta-plan", "federation-message"):
+        command=sub.add_parser(name)
+        command.add_argument("input",type=Path)
+    tp=sub.add_parser("training-proposal")
+    tp.add_argument("training",type=Path)
+    tp.add_argument("commitment",type=Path)
+    tp.add_argument("--journal",type=Path)
+    tp.add_argument("--parent-event")
+    qr=sub.add_parser("qualification-reproduce")
+    qr.add_argument("journal",type=Path)
+    qr.add_argument("event_id")
+    qr.add_argument("benchmark",type=Path)
+    qr.add_argument("proposal",type=Path)
+    pf=sub.add_parser("paired-family-report")
+    pf.add_argument("benchmark",type=Path)
+    pf.add_argument("proposal",type=Path)
+    pf.add_argument("holdout_digest")
+    gq=sub.add_parser("governed-qualify")
+    for name in ("journal","benchmark","proposal","curator_commitment","curator_signature","curator_key"):
+        gq.add_argument(name,type=Path)
+    gq.add_argument("curator_pin")
+    for name in ("evaluator_commitment","evaluator_signature","evaluator_key"):
+        gq.add_argument(name,type=Path)
+    gq.add_argument("evaluator_pin")
+    gq.add_argument("--minimum-per-class",type=positive,default=5)
+    gq.add_argument("--minimum-families",type=positive,default=2)
+    gq.add_argument("--parent-event")
+    lin=sub.add_parser("native-lineage")
+    lin.add_argument("before",type=Path)
+    lin.add_argument("after",type=Path)
+    gw=sub.add_parser("assurance-admit")
+    for name in ("report","signature","key"):
+        gw.add_argument(name,type=Path)
+    gw.add_argument("pin")
+    for name in ("ledger","manifest","journal"):
+        gw.add_argument(name,type=Path)
+    gw.add_argument("corpus_head")
+    gw.add_argument("journal_head")
+    fed=sub.add_parser("federation-summary")
+    for name in ("ledger","journal","manifest"):
+        fed.add_argument(name,type=Path)
+    fed.add_argument("--minimum-records",type=positive,default=3)
+    fcmb=sub.add_parser("federation-compare")
+    fcmb.add_argument("--publisher",action="append",nargs=4,required=True,metavar=("SUMMARY","SIGNATURE","KEY","PIN"))
+    yacc=sub.add_parser("research-yield")
+    yacc.add_argument("journal",type=Path)
+    yacc.add_argument("costs",type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command in {"information-gain", "forecast-pin", "forecast-score"}:
+        def read_json(path):
+            return json.loads(bounded(path,8*1024*1024),object_pairs_hook=unique)
+        if args.command in {"challenge-commitment","training-export"}:
+            result=(governed.challenge if args.command=="challenge-commitment" else governed.training_export)(benchmark.read(args.input))
+            status=0
+        elif args.command in {"challenge-message","candidate-message","federation-message"}:
+            signer={"challenge-message":governed.challenge_message,"candidate-message":governed.candidate_message,"federation-message":assurance.summary_message}[args.command]
+            sys.stdout.buffer.write(signer(read_json(args.input)))
+            return 0
+        elif args.command=="training-proposal":
+            result,status=governed.training_proposal(benchmark.read(args.training),read_json(args.commitment),args.journal,args.parent_event),0
+        elif args.command=="qualification-reproduce":
+            result,status=governed.reproduce(args.journal,args.event_id,benchmark.read(args.benchmark),read_json(args.proposal)),0
+        elif args.command=="paired-family-report":
+            result,status=governed.paired_family_report(benchmark.read(args.benchmark),read_json(args.proposal),args.holdout_digest),0
+        elif args.command=="governed-qualify":
+            result=governed.qualify(args.journal,benchmark.read(args.benchmark),read_json(args.proposal),
+                read_json(args.curator_commitment),args.curator_signature,args.curator_key,args.curator_pin,
+                read_json(args.evaluator_commitment),args.evaluator_signature,args.evaluator_key,args.evaluator_pin,
+                args.minimum_per_class,args.minimum_families,args.parent_event)
+            status=2 if result["qualification"]["gate"]=="rejected" else 0
+        elif args.command=="native-lineage":
+            result,status=lineage.compare(args.before,args.after),0
+        elif args.command=="assurance-admit":
+            result,status=assurance.gateway(args.report,args.signature,args.key,args.pin,args.ledger,
+                read_json(args.manifest),args.journal,args.corpus_head,args.journal_head),0
+        elif args.command=="federation-summary":
+            result,status=assurance.summarize(args.ledger,args.journal,read_json(args.manifest),args.minimum_records),0
+        elif args.command=="federation-compare":
+            result,status=assurance.combine([(read_json(doc),sig,key,pin) for doc,sig,key,pin in args.publisher]),0
+        elif args.command=="research-yield":
+            result,status=research_metrics.accounting(args.journal,read_json(args.costs)),0
+        elif args.command=="beta-plan":
+            result,status=research_metrics.posterior_plan(read_json(args.input)),0
+        elif args.command in {"information-gain", "forecast-pin", "forecast-score"}:
             document = json.loads(bounded(args.input, 8 * 1024 * 1024), object_pairs_hook=unique)
             result = uncertainty.plan(document) if args.command == "information-gain" else uncertainty.calibration(document, getattr(args, "holdout_sha256", None))
             status = 0

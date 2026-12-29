@@ -54,8 +54,12 @@ def validate(event):
         required = {"schema","kind","base_rules","proposal","parent_event","corpus_digest",
                     "holdout_digest","provenance","gate","changed_categories","cases","support","errors",
                     "evaluation_digest"}
-        if set(event) != required or not all(corpus._sha(event[k]) for k in ("base_rules","corpus_digest","holdout_digest","evaluation_digest")):
+        if set(event) not in (required,required|{"authorization"}) or not all(corpus._sha(event[k]) for k in ("base_rules","corpus_digest","holdout_digest","evaluation_digest")):
             raise ValueError("invalid qualification")
+        if "authorization" in event:
+            auth=event["authorization"]
+            if not isinstance(auth,dict) or set(auth)!={"curator_pin","evaluator_pin","challenge_digest","candidate_digest"} or not all(corpus._sha(v) for v in auth.values()) or auth["curator_pin"]==auth["evaluator_pin"]:
+                raise ValueError("invalid qualification authorization")
         if event["parent_event"] is not None and not corpus._sha(event["parent_event"]):
             raise ValueError("invalid lineage")
         if event["provenance"] not in ("synthetic", "analyst_labeled_unverified") or event["gate"] not in VERDICTS:
@@ -200,7 +204,7 @@ def append(path,event):
             raise
 
 
-def qualify(path,data,proposal,holdout,minimum_per_class=5,minimum_families=2,parent=None):
+def qualify(path,data,proposal,holdout,minimum_per_class=5,minimum_families=2,parent=None,authorization=None):
     result=benchmark.evaluate(data,proposal,holdout,minimum_per_class,minimum_families)
     errors={}
     for split,metrics in result["metrics"].items():
@@ -211,6 +215,8 @@ def qualify(path,data,proposal,holdout,minimum_per_class=5,minimum_families=2,pa
            "gate":result["gate"],"changed_categories":result["changed_categories"],"cases":result["case_count"],
            "support":{"minimum_per_class":minimum_per_class,"minimum_families":minimum_families},
            "errors":errors,"evaluation_digest":corpus.digest(result)}
+    if authorization is not None:
+        event["authorization"]=authorization
     return {"qualification":result,"journal":append(path,event)}
 
 
