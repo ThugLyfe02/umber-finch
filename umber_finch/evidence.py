@@ -39,7 +39,12 @@ def compare(before, after):
         return {canonical({k: v for k, v in finding.items() if k != "target"})
                 for finding in report["findings"]}
     old, new = semantic(before), semantic(after)
-    return {"added": [json.loads(x) for x in sorted(new - old)],
+    def fingerprints(report):
+        return {canonical({k: v for k, v in f.items() if k != "target"}) for f in report.get("fingerprints", [])}
+    old_fp, new_fp = fingerprints(before), fingerprints(after)
+    return {"fingerprints_added": [json.loads(x) for x in sorted(new_fp - old_fp)],
+            "fingerprints_removed": [json.loads(x) for x in sorted(old_fp - new_fp)],
+            "added": [json.loads(x) for x in sorted(new - old)],
             "removed": [json.loads(x) for x in sorted(old - new)],
             "before": {k: before[k] for k in ("presence", "history_stage", "coverage")},
             "after": {k: after[k] for k in ("presence", "history_stage", "coverage")},

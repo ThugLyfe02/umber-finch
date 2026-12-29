@@ -1,0 +1,16 @@
+{
+  "schema": "umber-finch.policy/v1",
+  "desktop": {
+    "locale": "allowed",
+    "device_identity": "forbidden",
+    "hardware": "undisclosed",
+    "network": "undisclosed",
+    "user_activity": "forbidden",
+    "security_posture": "undisclosed",
+    "virtualization": "undisclosed",
+    "application_runtime": "allowed"
+  },
+  "cli": {
+    "cli_context": "undisclosed"
+  }
+}

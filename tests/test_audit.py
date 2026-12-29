@@ -103,7 +103,8 @@ class Tests(unittest.TestCase):
         audit = Audit()
         history(self.root, "history", audit)
         report = audit.report()
-        self.assertEqual(report["history_stage"], "report_accepted")
+        self.assertEqual(report["history_stage"], "activated")
+        self.assertTrue(any(f.get("reported_stage_hint") == "report_accepted" for f in report["findings"]))
         self.assertNotIn("secret", json.dumps(report))
         self.assertIn("2026-12-26", report["log_dates_observed"])
 

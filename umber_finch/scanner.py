@@ -12,7 +12,8 @@ import sys
 from typing import BinaryIO
 
 from .asar import ArchiveError, read_index
-from .indicators import HASHES, SIZES, MARKERS, RECORDS, STAGES, IOC_SOURCE, HISTORY_SOURCE
+from .indicators import HASHES, MARKERS, RECORDS, STAGES, IOC_SOURCE, HISTORY_SOURCE
+from .taxonomy import static_candidates, SOURCE
 
 BLOCK = 128 * 1024
 MAX_RECORD = 2 * 1024 * 1024
@@ -37,7 +38,14 @@ class Audit:
     sources: list[dict] = field(default_factory=list)
     versions: set[str] = field(default_factory=set)
     log_dates: set[str] = field(default_factory=set)
-    _seen: set = field(default_factory=set)
+    capabilities: bool = False
+    hashes: dict = field(default_factory=lambda: dict(HASHES))
+    registry: dict | None = None
+    fingerprints: list[dict] = field(default_factory=list)
+
+    @property
+    def sample_sizes(self):
+        return frozenset(sample.size for sample in self.hashes.values())
 
     def gap(self, target: str, reason: str):
         item = {"target": target, "reason": reason}
@@ -66,7 +74,8 @@ class Audit:
                 "counts": {"bytes_read": self.bytes_read, "files_opened": self.files},
                 "findings": self.findings, "gaps": self.gaps, "sources": self.sources,
                 "versions_observed": sorted(self.versions), "log_dates_observed": sorted(self.log_dates),
-                "limitations": ["Presence is not execution.", "Local records are not authenticated server receipts.",
+                "fingerprints": self.fingerprints, "registry": self.registry,
+                "limitations": ["Presence is not execution.", "Local record semantics are build-dependent; stage hints are not authenticated server receipts.",
                                 "No match does not establish absence; rotated records may be missing.",
                                 "Static markers do not establish transmission or data contents."]}
 
@@ -96,6 +105,7 @@ def scan_bytes(stream, size, target, audit, *, named=False, expected=None, marke
     remaining = size
     overlap = b""
     hits = set()
+    categories = set()
     while remaining:
         chunk = audit.read(stream, min(BLOCK, remaining))
         if not chunk:
@@ -105,17 +115,22 @@ def scan_bytes(stream, size, target, audit, *, named=False, expected=None, marke
         combined = overlap + chunk
         if markers:
             hits.update(label for pattern, label in MARKERS.items() if pattern in combined)
+            if audit.capabilities:
+                categories.update(static_candidates(combined))
         overlap = combined[-64:]
     sha = digest.hexdigest()
     if expected and expected != sha:
         audit.gap(target, "archive_integrity_mismatch")
-    sample = HASHES.get(sha)
+    sample = audit.hashes.get(sha)
     if sample and sample.size == size:
-        audit.add(target, "known_hash", sha256=sha, size=size, sample_build=sample.build, sample_kind=sample.kind, source=IOC_SOURCE)
+        audit.add(target, "known_hash", sha256=sha, size=size, sample_build=sample.build, sample_kind=sample.kind, source=IOC_SOURCE if sha in HASHES else "operator_signed_registry")
     elif named:
         audit.add(target, "named_payload", sha256=sha, size=size)
     for hit in sorted(hits):
         audit.add(target, "static_marker", indicator=hit)
+    for category in sorted(categories):
+        audit.add(target, "capability_candidate", category=category, source=SOURCE)
+    return sha
 
 
 def scan_asar(path, stream, size, target, audit):
@@ -124,11 +139,13 @@ def scan_asar(path, stream, size, target, audit):
         def read(self, n):
             return audit.read(stream, n)
     members = list(read_index(Reader(), size))
+    inventory = []
+    sample_sizes = audit.sample_sizes
     for i, member in enumerate(members):
         leaf = member.path.rsplit("/", 1)[-1].lower()
         named = leaf == "umber-finch.bin"
         code = leaf.endswith((".js", ".cjs", ".mjs", ".node"))
-        if not (named or code or member.size in SIZES):
+        if not (named or code or member.size in sample_sizes):
             continue
         slot = f"{target}/member-{i}"
         try:
@@ -141,26 +158,32 @@ def scan_asar(path, stream, size, target, audit):
                 with safe_open(child, audit) as (nested, actual):
                     if actual != member.size:
                         raise ArchiveError("unpacked size mismatch")
-                    scan_bytes(nested, actual, slot, audit, named=named, expected=member.integrity, markers=code)
+                    digest = scan_bytes(nested, actual, slot, audit, named=named, expected=member.integrity, markers=code)
             else:
                 stream.seek(member.offset)
-                scan_bytes(stream, member.size, slot, audit, named=named, expected=member.integrity, markers=code)
+                digest = scan_bytes(stream, member.size, slot, audit, named=named, expected=member.integrity, markers=code)
+            inventory.append((member.path, member.size, digest))
         except Limit:
             raise
         except (OSError, ArchiveError):
             audit.gap(slot, "member_unreadable")
+    # Paths participate in the local digest but are not exposed in reports.
+    digest = hashlib.sha256(json.dumps(sorted(inventory), separators=(",", ":")).encode()).hexdigest()
+    return {"type": "asar_selected_member_inventory", "sha256": digest, "members": len(inventory)}
 
 
 def artifact(path: Path, target: str, audit: Audit):
     try:
         with safe_open(path, audit) as (stream, size):
             if path.suffix.lower() == ".asar":
-                scan_asar(path, stream, size, target, audit)
+                fingerprint = scan_asar(path, stream, size, target, audit)
             elif path.suffix.lower() in (".zip", ".dmg", ".deb", ".exe", ".appimage", ".msix"):
                 audit.gap(target, "installer_not_extracted")
                 return
             else:
-                scan_bytes(stream, size, target, audit, named=path.name.lower() == "umber-finch.bin")
+                digest = scan_bytes(stream, size, target, audit, named=path.name.lower() == "umber-finch.bin")
+                fingerprint = {"type": "file_sha256", "sha256": digest, "size": size}
+        audit.fingerprints.append({"target": target, **fingerprint})
         audit.sources.append({"target": target, "type": "artifact"})
     except Limit as exc:
         audit.gap(target, str(exc))
@@ -198,7 +221,8 @@ def walk(root: Path, audit: Audit, target: str):
 def scan_artifacts(root: Path, target: str, audit: Audit):
     matched = 0
     for path in walk(root, audit, target):
-        if not root.is_file() and path.name.lower() != "umber-finch.bin" and path.suffix.lower() not in (".asar", ".wasm", ".node"):
+        suffixes = (".asar", ".wasm", ".node", ".js", ".mjs", ".cjs") if audit.capabilities else (".asar", ".wasm", ".node")
+        if not root.is_file() and path.name.lower() != "umber-finch.bin" and path.suffix.lower() not in suffixes:
             continue
         artifact(path, f"{target}/artifact-{matched}", audit)
         matched += 1
@@ -226,7 +250,8 @@ def history(root: Path, target: str, audit: Audit):
                 value = json.loads(audit.read(stream, size))
             # Only nonempty containers are interpretable, and only as local evidence.
             if isinstance(value, dict) and any(key != "__internal__" for key in value):
-                audit.add(slot, "local_record", stage=stage, source=HISTORY_SOURCE)
+                audit.add(slot, "local_record", stage="record_present", reported_stage_hint=stage,
+                          interpretation="build_dependent_unverified", source=HISTORY_SOURCE)
             else:
                 audit.add(slot, "local_record", stage="record_present", source=HISTORY_SOURCE)
         except (OSError, ValueError, RecursionError):
@@ -286,7 +311,7 @@ def history(root: Path, target: str, audit: Audit):
     audit.sources.append({"target": target, "type": "history_directory"})
 
 
-def discover():
+def discover(profile="claude"):
     home = Path.home()
     if sys.platform == "darwin":
         apps = [Path("/Applications/Claude.app/Contents/Resources"), home / "Applications/Claude.app/Contents/Resources"]
@@ -299,4 +324,18 @@ def discover():
     else:
         apps = [Path("/usr/lib/claude-desktop"), Path("/opt/Claude"), Path("/opt/claude-desktop"), home / ".local/share/claude-desktop"]
         data = [home / ".config/Claude", home / ".config/claude-desktop"]
+    if profile not in {"claude", "codex", "all"}:
+        raise ValueError("unknown profile")
+    if sys.platform == "darwin":
+        codex = [Path("/Applications/Codex.app/Contents/Resources"), home / "Applications/Codex.app/Contents/Resources"]
+    elif sys.platform == "win32":
+        codex = [local / "Programs/Codex"]
+    else:
+        codex = [Path("/opt/Codex"), Path("/usr/lib/codex")]
+    # Generic profile checks only app resources. It deliberately does not
+    # inspect assistant conversations, CLI history, or private data directories.
+    if profile == "codex":
+        apps, data = codex, []
+    elif profile == "all":
+        apps += codex
     return [p for p in apps if p.exists()], [p for p in data if p.exists()]

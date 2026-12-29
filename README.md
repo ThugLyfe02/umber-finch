@@ -13,7 +13,7 @@ or remotely controlled collector itself.
 
 ## Quick start
 
-Python 3.10+; no third-party runtime dependencies, network requests, API keys,
+Python 3.10+; no third-party Python runtime dependencies (optional OpenSSL for signed registry verification), network requests, API keys,
 administrator access, app launch, decryption, extraction or configuration changes.
 
 ```sh
@@ -40,9 +40,9 @@ extracted resources rather than running an installer.
 | Known hash | Bytes match a published SHA-256 sample. Not proof of execution. |
 | Review | Named payload candidate or a static wrapper/endpoint string. |
 | No match | No covered indicators in inspected artifact sources. |
-| Started | Nonempty local initialization record. |
-| Activated | Local activation record or timestamped worker-start log. |
-| Report accepted | Local record associated with successful submission in analyzed builds. Not a server-authenticated receipt or proof of what was transmitted. |
+| Record present | Nonempty local record; reported stage is a build-dependent research hint. |
+| Activated | Timestamped worker-start log; record values alone do not establish activation. |
+| Report accepted | Legacy v0.1 report state only; v0.2 does not infer acceptance from local records or transport status. |
 | Partial | Input missing, unreadable, invalid, unsupported, or a resource budget was hit. |
 
 All history stages are interpretations of local records using published
@@ -50,11 +50,13 @@ research. They are not a determination of compromise, current enrollment,
 vendor intent, or complete historical behavior. Version hints use exact
 reported builds, not monotonic comparisons across release channels.
 
+The original research and later community checkers differ in how they describe some records. v0.2 deliberately downgrades record-only conclusions to `record_present` and preserves the old interpretation as a research hint.
+
 ### Exit codes
 
 * 0: no covered evidence in inspected scope
-* 1: known hash or activation/report acceptance record (coverage may also be partial)
-* 2: review-level indicators or lower-stage historical traces
+* 1: known hash or timestamped worker activation (or legacy history state) (coverage may also be partial)
+* 2: review-level indicators, broad capability candidates or lower-stage historical traces
 * 3: incomplete evidence collection with no high-stage positive finding
 * 4: CLI I/O or report verification error (argument parsing uses 2)
 
@@ -101,6 +103,35 @@ The CI workflow targets Linux, Windows and macOS. See
 * Generic endpoint strings can survive removal or appear in unrelated code.
 * Cross-platform matrix does not replace validating real installations and
   real ASAR archives across release channels.
-* Next: published hash-pinned regression corpus (without redistributing
-  proprietary binaries), signed indicator manifests, offline network-metadata
-  import, privacy policy drift, fleet-level aggregate reporting by opt-in.
+* v0.2 adds signed indicator manifests, redacted metadata imports, policy drift,
+  synthetic qualification, and aggregate reports. Real-sample benchmark,
+  independent key governance, authenticated acquisition and independently
+  labeled holdout data remain outstanding.
+
+## v0.2 — privacy assurance layer
+
+Based on the public [WildVariable post](https://x.com/wildvariable01/status/2137028909870858703)
+and [technical research](https://github.com/LiteLoaderCC/LiteloaderCC/blob/main/docs/device-check-umber-finch-conclusions.md).
+See [v0.2 research and operational guide](docs/privacy-assurance.md).
+
+```sh
+python -m umber_finch catalog
+python -m umber_finch scan --app /path/to/app.asar --capabilities
+python -m umber_finch scan --discover --profile all --capabilities
+python -m umber_finch replay > synthetic.jsonl
+python -m umber_finch observe synthetic.jsonl --mode graph
+python -m umber_finch observe synthetic.jsonl --mode correlate
+python -m umber_finch observe synthetic.jsonl --mode policy --policy examples/policy.json
+python -m umber_finch drift before.jsonl after.jsonl
+python -m umber_finch qualify
+python -m umber_finch propose
+python -m umber_finch fleet before.audit.json after.audit.json
+```
+
+The replay is fictional and never reads system identifiers, launches an app or
+contacts a server. It demonstrates the reported counts, not the original
+field mapping, actual data, or real-world surveillance performance. Generic
+markers are literal capability candidates, not indicators of Umber Finch
+presence. No remote instruction execution, hidden device checks, native APIs
+for collection, user activity monitoring, credential acquisition, packet
+interception or payload transmission is implemented.
