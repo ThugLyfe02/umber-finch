@@ -17,7 +17,7 @@ from .fleet import aggregate
 from .qualification import qualify, propose
 from .replay import synthetic_events
 from .registry import verify_manifest, bounded, message, unique
-from . import corpus, attestation, benchmark, research_journal, claims, dossier, uncertainty, governed, lineage, assurance, research_metrics
+from . import corpus, attestation, benchmark, research_journal, claims, dossier, uncertainty, governed, lineage, assurance, research_metrics, temporal, orchestration, vault, tenant
 from .native_inventory import inspect_file as native_inspect_file
 from .wasm_graph import analyze_file
 from .dependencies import dependencies
@@ -231,11 +231,88 @@ def main(argv=None):
     yacc=sub.add_parser("research-yield")
     yacc.add_argument("journal",type=Path)
     yacc.add_argument("costs",type=Path)
+    tl=sub.add_parser("claim-timeline")
+    for key in ("ledger","journal","manifest","points"):
+        tl.add_argument(key,type=Path)
+    tl.add_argument("--stale-after",type=positive,default=20)
+    co=sub.add_parser("scope-consensus")
+    for key in ("ledger","journal","manifest"):
+        co.add_argument(key,type=Path)
+    for name in ("experiment-schedule","witness-message","tenant-grant-message"):
+        command=sub.add_parser(name)
+        command.add_argument("input",type=Path)
+    rc=sub.add_parser("training-campaign")
+    rc.add_argument("portfolio",type=Path)
+    rc.add_argument("jobs",type=Path)
+    rr=sub.add_parser("regression-repair")
+    for key in ("training","commitment","proposal"):
+        rr.add_argument(key,type=Path)
+    rr.add_argument("--max-trials",type=positive,default=32)
+    rr.add_argument("--parent-event")
+    tf=sub.add_parser("transfer-evaluate")
+    for key in ("source","target","proposal"):
+        tf.add_argument(key,type=Path)
+    tf.add_argument("source_pin")
+    tf.add_argument("target_pin")
+    sp=sub.add_parser("structural-profile")
+    sp.add_argument("before",type=Path)
+    sp.add_argument("after",type=Path)
+    vi=sub.add_parser("vault-init")
+    vi.add_argument("vault",type=Path)
+    vr=sub.add_parser("witness-receipt")
+    vr.add_argument("challenge",type=Path)
+    vr.add_argument("candidate",type=Path)
+    for key in ("curator_pin","evaluator_pin","witness_pin"):
+        vr.add_argument(key)
+    vq=sub.add_parser("witnessed-qualify")
+    for key in ("vault","journal","benchmark","proposal","challenge","candidate","receipt",
+                "curator_signature","curator_key","evaluator_signature","evaluator_key","witness_signature","witness_key"):
+        vq.add_argument(key,type=Path)
+    vq.add_argument("--minimum-per-class",type=positive,default=5)
+    vq.add_argument("--minimum-families",type=positive,default=2)
+    vq.add_argument("--parent-event")
+    ta=sub.add_parser("tenant-admit")
+    ta.add_argument("tenant")
+    for key in ("grant","grant_signature","authority_key"):
+        ta.add_argument(key,type=Path)
+    ta.add_argument("authority_pin")
+    for key in ("report","report_signature","report_key"):
+        ta.add_argument(key,type=Path)
+    ta.add_argument("report_pin")
+    for key in ("ledger","manifest","journal"):
+        ta.add_argument(key,type=Path)
     args = parser.parse_args(argv)
     try:
         def read_json(path):
             return json.loads(bounded(path,8*1024*1024),object_pairs_hook=unique)
-        if args.command in {"challenge-commitment","training-export"}:
+        if args.command=="claim-timeline":
+            result,status=temporal.timeline(args.ledger,args.journal,read_json(args.manifest),read_json(args.points),args.stale_after),0
+        elif args.command=="scope-consensus":
+            result,status=temporal.consensus(args.ledger,args.journal,read_json(args.manifest)),0
+        elif args.command=="experiment-schedule":
+            result,status=orchestration.schedule(read_json(args.input)),0
+        elif args.command=="training-campaign":
+            result,status=orchestration.run_campaign(read_json(args.portfolio),read_json(args.jobs)),0
+        elif args.command=="regression-repair":
+            result,status=orchestration.repair(benchmark.read(args.training),read_json(args.commitment),read_json(args.proposal),args.max_trials,args.parent_event),0
+        elif args.command=="transfer-evaluate":
+            result,status=orchestration.transfer(benchmark.read(args.source),benchmark.read(args.target),read_json(args.proposal),args.source_pin,args.target_pin),0
+        elif args.command=="structural-profile":
+            result,status=lineage.structural_profile(args.before,args.after),0
+        elif args.command=="vault-init":
+            result,status=vault.initialize(args.vault),0
+        elif args.command=="witness-receipt":
+            result,status=vault.receipt(read_json(args.challenge),read_json(args.candidate),args.curator_pin,args.evaluator_pin,args.witness_pin),0
+        elif args.command in {"witness-message","tenant-grant-message"}:
+            sys.stdout.buffer.write((vault.message if args.command=="witness-message" else tenant.grant_message)(read_json(args.input)))
+            return 0
+        elif args.command=="witnessed-qualify":
+            result=vault.qualify(args.vault,args.journal,benchmark.read(args.benchmark),read_json(args.proposal),read_json(args.challenge),read_json(args.candidate),read_json(args.receipt),
+                args.curator_signature,args.curator_key,args.evaluator_signature,args.evaluator_key,args.witness_signature,args.witness_key,args.minimum_per_class,args.minimum_families,args.parent_event)
+            status=2 if result["qualification"]["qualification"]["gate"]=="rejected" else 0
+        elif args.command=="tenant-admit":
+            result,status=tenant.admit(args.tenant,read_json(args.grant),args.grant_signature,args.authority_key,args.authority_pin,args.report,args.report_signature,args.report_key,args.report_pin,args.ledger,read_json(args.manifest),args.journal),0
+        elif args.command in {"challenge-commitment","training-export"}:
             result=(governed.challenge if args.command=="challenge-commitment" else governed.training_export)(benchmark.read(args.input))
             status=0
         elif args.command in {"challenge-message","candidate-message","federation-message"}:

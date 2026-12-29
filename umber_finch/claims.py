@@ -84,16 +84,18 @@ def validate(manifest):
 
 
 def evaluate(path,manifest,journal=None,exclude=()):
-    ordered,ids,children=validate(manifest)
     source_rows,check=corpus.records(path)
+    jrows,jcheck=research_journal.read(journal) if journal is not None else ([],None)
+    return evaluate_snapshot(manifest,source_rows,check,jrows,jcheck,exclude)
+
+
+def evaluate_snapshot(manifest,source_rows,check,jrows,jcheck,exclude=()):
+    """Evaluate already-verified immutable prefixes (internal caller contract)."""
+    ordered,ids,children=validate(manifest)
     source_map=dict(source_rows)
     if not isinstance(exclude,(list,tuple,set)) or len(exclude)>corpus.MAX_ENTRIES or any(not corpus._sha(e) or e not in source_map for e in exclude):
         raise ValueError("unknown excluded evidence")
     excluded=set(exclude)
-    if journal is None:
-        jrows,jcheck=[],None
-    else:
-        jrows,jcheck=research_journal.read(journal)
     withdrawn,challenged,_,_=research_journal.validate_anchors(jrows,source_rows)
     # All historical challenges against a present claim must use its context,
     # including resolved challenges. An unrelated release cannot rebut it.

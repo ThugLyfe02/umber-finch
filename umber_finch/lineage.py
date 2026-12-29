@@ -43,3 +43,26 @@ def compare(before,after):
             "newly_present_static_categories":category_list(bc-ac),
             "no_longer_present_static_categories":category_list(ac-bc),
             "warning":"Exact region multiset and marker comparison only; unmatched bytes are not unique byte coverage. No behavioral equivalence, semantic disassembly or proof of collection."}
+
+
+def structural_profile(before,after):
+    """Compare coarse, non-executing architecture/region permission profiles."""
+    def profile(path):
+        inventory=native_inventory.inspect_file(path)
+        result=Counter()
+        for view in _views(inventory):
+            architecture=(view["format"],view["bits"],view["machine"],view["byte_order"])
+            for r in view["regions"]:
+                # Size bucket and flags avoid equality reliance on raw fingerprints.
+                key=(architecture,r["kind"],tuple(sorted(k for k,v in r["flags"].items() if v)),
+                     r["bytes"].bit_length(),tuple(r["category_candidates"]))
+                result[key]+=1
+        return inventory,result
+    a,x=profile(before)
+    b,y=profile(after)
+    union=sum((x|y).values())
+    return {"schema":"umber-finch.structural-profile/v1","before_sha256":a["sha256"],"after_sha256":b["sha256"],
+            "before_coverage":a["coverage"],"after_coverage":b["coverage"],
+            "shared_profiles":sum((x&y).values()),"profile_jaccard":sum((x&y).values())/union if union else None,
+            "before_unmatched_profiles":sum((x-y).values()),"after_unmatched_profiles":sum((y-x).values()),
+            "warning":"Coarse structural profiles, not instruction semantics, functional equivalence or proof of behavior."}

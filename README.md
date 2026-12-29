@@ -177,3 +177,11 @@ paired-family evaluation, qualification replay, structural release lineage,
 signed reproducibility admission, privacy-minimized federated summaries and
 research resource accounting are described in
 [the governed research guide](docs/governed-research.md).
+
+### Intelligence factory v0.6
+
+Temporal claim replay, review aging, scope-separated consensus,
+budgeted experiment scheduling, training-only regression repair and execution,
+cross-corpus transfer evaluation, a third-role local witness vault,
+coarse binary profiles, and tenant-bound signed dossier admission:
+[architecture and usage](docs/intelligence-factory.md).
