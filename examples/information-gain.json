@@ -1,0 +1,4 @@
+{"schema":"umber-finch.assumption-plan/v1","tasks":[
+  {"id":"review-a","prior":0.5,"sensitivity":0.9,"specificity":0.95,"cost":2},
+  {"id":"review-b","prior":0.5,"sensitivity":0.8,"specificity":0.8,"cost":1}
+]}

@@ -1,0 +1,5 @@
+{"schema":"umber-finch.claim-manifest/v1","claims":[
+  {"name":"claim-1","vendor":"claude","build":"20.3155.1","surface":"desktop","provenance":"synthetic","type":"atomic","concept":"system_language","evidence_kind":"query_observed"},
+  {"name":"claim-2","vendor":"claude","build":"20.3155.1","surface":"desktop","provenance":"synthetic","type":"atomic","concept":"processor_model","evidence_kind":"query_observed"},
+  {"name":"claim-3","vendor":"claude","build":"20.3155.1","surface":"desktop","provenance":"synthetic","type":"all","dependencies":["claim-1","claim-2"]}
+]}

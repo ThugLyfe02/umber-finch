@@ -161,3 +161,11 @@ See [the research corpus and benchmark guide](docs/compounding-research.md)
 for signed attestations, release diff, and the independently pinned holdout
 workflow. The ledger is not a production data source or authenticated
 acquisition system; the repository ships no real host telemetry.
+
+### Research intelligence v0.4
+
+Dependency-aware claims, evidence withdrawal/challenge propagation, persistent
+qualification history, native binary inventory, counterfactual sensitivity,
+hypothetical information gain, descriptive forecast calibration, cross-vendor
+comparison and reproducible signed dossiers are documented in
+[the research intelligence guide](docs/research-intelligence.md).

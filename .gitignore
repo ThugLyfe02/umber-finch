@@ -14,3 +14,10 @@ corpus.db-wal
 corpus.db-shm
 investigation.html
 synthetic.jsonl
+*.journal.db
+*.journal.db-wal
+*.journal.db-shm
+journal.db
+journal.db-wal
+journal.db-shm
+*.dossier.json

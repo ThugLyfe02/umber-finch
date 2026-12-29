@@ -17,7 +17,8 @@ from .fleet import aggregate
 from .qualification import qualify, propose
 from .replay import synthetic_events
 from .registry import verify_manifest, bounded, message, unique
-from . import corpus, attestation, benchmark
+from . import corpus, attestation, benchmark, research_journal, claims, dossier, uncertainty
+from .native_inventory import inspect_file as native_inspect_file
 from .wasm_graph import analyze_file
 from .dependencies import dependencies
 from .dashboard import write_dashboard
@@ -129,9 +130,111 @@ def main(argv=None):
     dash = sub.add_parser("dashboard", help="export local self-contained corpus dashboard")
     dash.add_argument("ledger", type=Path)
     dash.add_argument("output", type=Path)
+    ig = sub.add_parser("information-gain", help="rank hypothetical tests under explicit probability assumptions")
+    ig.add_argument("input", type=Path)
+    fp = sub.add_parser("forecast-pin", help="pin supplied forecast holdout labels")
+    fp.add_argument("input", type=Path)
+    fc = sub.add_parser("forecast-score", help="score externally labeled probabilistic forecasts")
+    fc.add_argument("input", type=Path)
+    fc.add_argument("--holdout-sha256", required=True)
+    ni = sub.add_parser("native-inventory", help="read-only PE, ELF and Mach-O structural inventory")
+    ni.add_argument("sample", type=Path)
+    ji = sub.add_parser("journal-init", help="initialize an independent research journal")
+    ji.add_argument("journal", type=Path)
+    jh = sub.add_parser("journal-history", help="verify and summarize qualification/review history")
+    jh.add_argument("journal", type=Path)
+    jh.add_argument("--expected-head")
+    jq = sub.add_parser("journal-qualify", help="evaluate and journal a candidate against a fresh holdout")
+    jq.add_argument("journal", type=Path)
+    jq.add_argument("input", type=Path)
+    jq.add_argument("proposal", type=Path)
+    jq.add_argument("--holdout-sha256", required=True)
+    jq.add_argument("--minimum-per-class", type=positive, default=5)
+    jq.add_argument("--minimum-families", type=positive, default=2)
+    jq.add_argument("--parent-event")
+    jr = sub.add_parser("journal-review", help="record an explicit analyst review decision")
+    jr.add_argument("journal", type=Path)
+    jr.add_argument("ledger", type=Path)
+    jr.add_argument("--kind", choices=["withdraw_record","restore_record","challenge_claim","resolve_claim"], required=True)
+    jr.add_argument("--target", required=True)
+    jr.add_argument("--basis", required=True)
+    jr.add_argument("--reason", choices=sorted(research_journal.REASONS), required=True)
+    jr.add_argument("--manifest", type=Path)
+    for name,help_text in (("claims","evaluate claim dependency graph"),("counterfactual","evaluate removal sensitivity"),("claim-priority","rank evidence resolution leverage")):
+        command=sub.add_parser(name,help=help_text)
+        command.add_argument("ledger",type=Path)
+        command.add_argument("manifest",type=Path)
+        command.add_argument("--journal",type=Path)
+        if name=="counterfactual":
+            command.add_argument("--exclude",action="append",required=True)
+    cvg=sub.add_parser("cross-vendor",help="compare evidence vocabulary across vendor labels")
+    cvg.add_argument("ledger",type=Path)
+    dos=sub.add_parser("dossier",help="export reproducible assurance dossier")
+    dos.add_argument("ledger",type=Path)
+    dos.add_argument("manifest",type=Path)
+    dos.add_argument("output",type=Path)
+    dos.add_argument("--journal",type=Path)
+    dm=sub.add_parser("dossier-message",help="emit canonical dossier signing bytes")
+    dm.add_argument("report",type=Path)
+    dv=sub.add_parser("dossier-verify",help="verify detached dossier signature and optional reproduction")
+    dv.add_argument("report",type=Path)
+    dv.add_argument("signature",type=Path)
+    dv.add_argument("public_key",type=Path)
+    dv.add_argument("key_sha256")
+    dv.add_argument("--ledger",type=Path)
+    dv.add_argument("--journal",type=Path)
+    dv.add_argument("--manifest",type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == "corpus-init":
+        if args.command in {"information-gain", "forecast-pin", "forecast-score"}:
+            document = json.loads(bounded(args.input, 8 * 1024 * 1024), object_pairs_hook=unique)
+            result = uncertainty.plan(document) if args.command == "information-gain" else uncertainty.calibration(document, getattr(args, "holdout_sha256", None))
+            status = 0
+        elif args.command == "native-inventory":
+            result,status=native_inspect_file(args.sample),0
+        elif args.command == "journal-init":
+            result,status=research_journal.initialize(args.journal),0
+        elif args.command == "journal-history":
+            result=research_journal.history(args.journal)
+            if args.expected_head and result["checkpoint"]["head"]!=args.expected_head:
+                raise ValueError("journal head differs from pin")
+            status=0
+        elif args.command == "journal-qualify":
+            proposal=json.loads(bounded(args.proposal,1024*1024),object_pairs_hook=unique)
+            result=research_journal.qualify(args.journal,benchmark.read(args.input),proposal,args.holdout_sha256,args.minimum_per_class,args.minimum_families,args.parent_event)
+            status=2 if result["qualification"]["gate"]=="rejected" else 0
+        elif args.command == "journal-review":
+            if args.kind in ("challenge_claim","resolve_claim"):
+                if not args.manifest:
+                    parser.error("claim review requires --manifest")
+                manifest=json.loads(bounded(args.manifest,1024*1024),object_pairs_hook=unique)
+                assessed=claims.evaluate(args.ledger,manifest,args.journal)
+                matching=[c for c in assessed["claims"] if c["id"]==args.target]
+                rows,checkpoint=corpus.records(args.ledger)
+                basis=dict(rows).get(args.basis)
+                if checkpoint!=assessed["corpus_checkpoint"] or not matching or basis is None or claims.context(basis)!=claims.context(matching[0]):
+                    raise ValueError("claim review target or basis mismatch")
+            result,status=research_journal.review(args.journal,args.ledger,args.kind,args.target,args.basis,args.reason),0
+        elif args.command in ("claims","counterfactual","claim-priority","dossier"):
+            manifest=json.loads(bounded(args.manifest,1024*1024),object_pairs_hook=unique)
+            if args.command=="claims":
+                result=claims.evaluate(args.ledger,manifest,args.journal)
+            elif args.command=="counterfactual":
+                result=claims.counterfactual(args.ledger,manifest,args.journal,args.exclude)
+            elif args.command=="claim-priority":
+                result=claims.research_priority(args.ledger,manifest,args.journal)
+            else:
+                result=dossier.write(args.ledger,manifest,args.journal,args.output)
+            status=0
+        elif args.command == "cross-vendor":
+            result,status=claims.cross_vendor(args.ledger),0
+        elif args.command == "dossier-message":
+            sys.stdout.buffer.write(dossier.message(args.report))
+            return 0
+        elif args.command == "dossier-verify":
+            manifest=json.loads(bounded(args.manifest,1024*1024),object_pairs_hook=unique) if args.manifest else None
+            result,status=dossier.verify(args.report,args.signature,args.public_key,args.key_sha256,args.ledger,args.journal,manifest),0
+        elif args.command == "corpus-init":
             result, status = corpus.initialize(args.ledger), 0
         elif args.command == "corpus-ingest":
             if args.kind == "audit":
