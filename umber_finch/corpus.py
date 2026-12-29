@@ -7,7 +7,7 @@ storage or authentication by itself.
 """
 from __future__ import annotations
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 from pathlib import Path
 import hashlib
 import json
@@ -180,7 +180,7 @@ def initialize(path):
     with path.open("xb"):
         pass
     try:
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute("CREATE TABLE ledger (seq INTEGER PRIMARY KEY, previous TEXT NOT NULL, record_digest TEXT NOT NULL UNIQUE, chain_digest TEXT NOT NULL UNIQUE, payload BLOB NOT NULL)")
             db.execute("PRAGMA user_version=1")
     except Exception:

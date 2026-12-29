@@ -1,4 +1,4 @@
-import base64
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
@@ -46,6 +46,13 @@ class CorpusTests(unittest.TestCase):
         record = corpus.from_observations(p,"claude","20.3155.1","desktop")
         return corpus.append(self.db,record)
 
+    def test_ledger_file_released_after_operation(self):
+        self.add()
+        corpus.checkpoint(self.db)
+        target = self.root / "renamed.db"
+        self.db.rename(target)
+        self.assertEqual(corpus.checkpoint(target)["entries"],1)
+
     def test_append_and_verify(self):
         first = self.add()
         self.assertTrue(first["inserted"])
@@ -59,28 +66,28 @@ class CorpusTests(unittest.TestCase):
 
     def test_tamper(self):
         self.add()
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("UPDATE ledger SET payload=? WHERE seq=1", (b"{}",))
         with self.assertRaises(ValueError):
             corpus.checkpoint(self.db)
 
     def test_truncate_checkpoint(self):
         first = self.add()
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM ledger")
         with self.assertRaises(ValueError):
             corpus.checkpoint(self.db,first["head"])
 
     def test_schema_trigger_rejected(self):
         self.add()
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TRIGGER surprise AFTER INSERT ON ledger BEGIN SELECT 1; END")
         with self.assertRaises(ValueError):
             corpus.checkpoint(self.db)
 
     def test_no_raw_observations_stored(self):
         self.add()
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             payload = db.execute("SELECT payload FROM ledger").fetchone()[0]
         for token in (b"timestamp",b"event-1",b"scope-1"):
             self.assertNotIn(token,payload)
@@ -160,7 +167,7 @@ class CorpusTests(unittest.TestCase):
             self.skipTest("OpenSSL Ed25519 signing unavailable")
         pin=hashlib.sha256(p.read_bytes()).hexdigest()
         self.assertTrue(attestation.verify(self.db,s,p,pin)["signature_valid"])
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM ledger")
         with self.assertRaises(ValueError):
             attestation.verify(self.db,s,p,pin)
